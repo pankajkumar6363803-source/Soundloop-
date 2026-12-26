@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidJamRoom(data) {
+      return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 32 &&
+             data.roomCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 80 &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+             data.activeTrackId is string && data.activeTrackId.size() <= 128 &&
+             data.activeTrackTitle is string && data.activeTrackTitle.size() <= 200 &&
+             data.activeTrackArtist is string && data.activeTrackArtist.size() <= 200 &&
+             data.activeTrackAlbum is string && data.activeTrackAlbum.size() <= 200 &&
+             data.activeTrackGenre is string && data.activeTrackGenre.size() <= 80 &&
+             data.activeTrackStreamUrl is string && data.activeTrackStreamUrl.size() <= 1000 &&
+             (!('activeTrackArtworkUrl' in data) || data.activeTrackArtworkUrl == null || (data.activeTrackArtworkUrl is string && data.activeTrackArtworkUrl.size() <= 1000)) &&
+             data.activeTrackDurationMs is int && data.activeTrackDurationMs >= 0 && data.activeTrackDurationMs <= 86400000 &&
+             data.playbackPositionMs is int && data.playbackPositionMs >= 0 && data.playbackPositionMs <= 86400000 &&
+             data.playingNow is bool &&
+             data.anyoneCanControl is bool &&
+             data.lastChangedByUid is string && data.lastChangedByUid.size() >= 1 && data.lastChangedByUid.size() <= 128 &&
+             data.lastChangedByName is string && data.lastChangedByName.size() >= 1 && data.lastChangedByName.size() <= 80 &&
+             data.syncVersion is int && data.syncVersion >= 1 &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 100000;
+    }
+
+    function isValidRoomMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 32;
+    }
+
+    function isValidJoinedRoom(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 32 &&
+             data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 80 &&
+             data.role in ['HOST', 'LISTENER'];
+    }
+
+    function isJamMember(roomId) {
+      return exists(/databases/$(database)/documents/jam_rooms/$(roomId)/members/$(request.auth.uid));
+    }
+
+    match /jam_rooms/{roomId} {
+      // Invited users know the exact room code to inspect/listen to the room
+      allow get: if isSignedIn() && isValidId(roomId);
+      // Only allow listing rooms hosted by the authenticated user
+      allow list: if isSignedIn() && resource.data.hostUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidJamRoom(incoming()) &&
+                       incoming().roomCode == roomId &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().lastChangedByUid == request.auth.uid &&
+                       incoming().syncVersion == 1 &&
+                       incoming().memberCount == 1 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll([
+                         'roomCode', 'roomName', 'hostUid', 'hostName',
+                         'activeTrackId', 'activeTrackTitle', 'activeTrackArtist',
+                         'activeTrackAlbum', 'activeTrackGenre', 'activeTrackStreamUrl',
+                         'activeTrackDurationMs', 'playbackPositionMs', 'playingNow',
+                         'anyoneCanControl', 'lastChangedByUid', 'lastChangedByName',
+                         'syncVersion', 'memberCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'roomCode', 'roomName', 'hostUid', 'hostName',
+                         'activeTrackId', 'activeTrackTitle', 'activeTrackArtist',
+                         'activeTrackAlbum', 'activeTrackGenre', 'activeTrackStreamUrl',
+                         'activeTrackArtworkUrl',
+                         'activeTrackDurationMs', 'playbackPositionMs', 'playingNow',
+                         'anyoneCanControl', 'lastChangedByUid', 'lastChangedByName',
+                         'syncVersion', 'memberCount', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidJamRoom(incoming()) &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().hostName == existing().hostName &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         // Action 1: Playback/track sync by Host or any Room Member when anyoneCanControl == true
+                         (
+                           (existing().hostUid == request.auth.uid || (existing().anyoneCanControl == true && isJamMember(roomId))) &&
+                           incoming().lastChangedByUid == request.auth.uid &&
+                           incoming().syncVersion > existing().syncVersion &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'activeTrackId', 'activeTrackTitle', 'activeTrackArtist',
+                             'activeTrackAlbum', 'activeTrackGenre', 'activeTrackStreamUrl',
+                             'activeTrackArtworkUrl', 'activeTrackDurationMs',
+                             'playbackPositionMs', 'playingNow',
+                             'lastChangedByUid', 'lastChangedByName', 'syncVersion', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Atomic member join (+1) or leave (-1)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                           (
+                             (incoming().memberCount == existing().memberCount + 1 &&
+                              existsAfter(/databases/$(database)/documents/jam_rooms/$(roomId)/members/$(request.auth.uid))) ||
+                             (incoming().memberCount == existing().memberCount - 1 &&
+                              !existsAfter(/databases/$(database)/documents/jam_rooms/$(roomId)/members/$(request.auth.uid)))
+                           )
+                         ) ||
+                         // Action 3: Host toggles open control permission
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['anyoneCanControl', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(memberUid) && request.auth.uid == memberUid;
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(memberUid) &&
+                         request.auth.uid == memberUid &&
+                         existsAfter(/databases/$(database)/documents/jam_rooms/$(roomId)) &&
+                         isValidRoomMember(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().roomId == roomId &&
+                         incoming().joinedAt is timestamp && incoming().joinedAt <= request.time &&
+                         incoming().lastSeenAt is timestamp && incoming().lastSeenAt <= request.time &&
+                         incoming().keys().hasAll(['userId', 'displayName', 'roomId', 'joinedAt', 'lastSeenAt']) &&
+                         incoming().keys().hasOnly(['userId', 'displayName', 'roomId', 'joinedAt', 'lastSeenAt']);
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(memberUid) &&
+                         request.auth.uid == memberUid &&
+                         isValidRoomMember(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().roomId == existing().roomId &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         incoming().lastSeenAt is timestamp && incoming().lastSeenAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastSeenAt']);
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(memberUid) && request.auth.uid == memberUid;
+      }
+    }
+
+    match /users/{userId}/joined_rooms/{roomId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidId(roomId) &&
+                       request.auth.uid == userId &&
+                       existsAfter(/databases/$(database)/documents/jam_rooms/$(roomId)) &&
+                       isValidJoinedRoom(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().roomId == roomId &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'roomId', 'roomName', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'roomId', 'roomName', 'role', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidId(roomId) &&
+                       request.auth.uid == userId &&
+                       isValidJoinedRoom(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().roomId == existing().roomId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['roomName', 'role', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isValidId(roomId) && request.auth.uid == userId;
+    }
+  }
+}

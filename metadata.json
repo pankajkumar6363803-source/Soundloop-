@@ -1,0 +1,6 @@
+{
+  "name": "SoundLoop",
+  "description": "Ad-free online and offline music player with lossless audio, offline downloads, playlists, synced lyrics, equalizer, and all SoundLoop Pro features unlocked.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

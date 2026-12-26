@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "JamRoom": {
+      "title": "JamRoom",
+      "description": "Shared real-time group music listening room where all members synchronize track, playback state, and position.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Unique room code identifier (4-32 characters)."
+        },
+        "roomName": {
+          "type": "string",
+          "description": "Display name of the Listen Together room."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room creator."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of the host."
+        },
+        "activeTrackId": {
+          "type": "string",
+          "description": "Track ID currently loaded for everyone in the room."
+        },
+        "activeTrackTitle": {
+          "type": "string",
+          "description": "Title of the currently synced song."
+        },
+        "activeTrackArtist": {
+          "type": "string",
+          "description": "Artist of the currently synced song."
+        },
+        "activeTrackAlbum": {
+          "type": "string",
+          "description": "Album of the currently synced song."
+        },
+        "activeTrackGenre": {
+          "type": "string",
+          "description": "Genre of the currently synced song."
+        },
+        "activeTrackStreamUrl": {
+          "type": "string",
+          "description": "Playable HTTPS audio stream URL for all participants."
+        },
+        "activeTrackArtworkUrl": {
+          "type": "string",
+          "description": "Optional artwork URL for the currently synced song."
+        },
+        "activeTrackDurationMs": {
+          "type": "integer",
+          "description": "Track duration in milliseconds."
+        },
+        "playbackPositionMs": {
+          "type": "integer",
+          "description": "Synced playback position in milliseconds."
+        },
+        "playingNow": {
+          "type": "boolean",
+          "description": "Whether the room is currently playing or paused."
+        },
+        "anyoneCanControl": {
+          "type": "boolean",
+          "description": "When true, any room member changing song/play/seek updates all listeners."
+        },
+        "lastChangedByUid": {
+          "type": "string",
+          "description": "UID of the user who made the latest playback sync update."
+        },
+        "lastChangedByName": {
+          "type": "string",
+          "description": "Display name of the user who triggered the latest change."
+        },
+        "syncVersion": {
+          "type": "integer",
+          "description": "Strictly increasing version counter for playback transitions."
+        },
+        "memberCount": {
+          "type": "integer",
+          "description": "Current number of active listeners in the room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "roomCode",
+        "roomName",
+        "hostUid",
+        "hostName",
+        "activeTrackId",
+        "activeTrackTitle",
+        "activeTrackArtist",
+        "activeTrackAlbum",
+        "activeTrackGenre",
+        "activeTrackStreamUrl",
+        "activeTrackDurationMs",
+        "playbackPositionMs",
+        "playingNow",
+        "anyoneCanControl",
+        "lastChangedByUid",
+        "lastChangedByName",
+        "syncVersion",
+        "memberCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Participant membership record inside a Listen Together room subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Participant display name."
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Parent jam room ID."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "roomId",
+        "joinedAt",
+        "lastSeenAt"
+      ]
+    },
+    "JoinedRoomRef": {
+      "title": "JoinedRoomRef",
+      "description": "Per-user bookmark of created or joined Listen Together rooms.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Room document ID / code."
+        },
+        "roomName": {
+          "type": "string",
+          "description": "Friendly room title."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["HOST", "LISTENER"],
+          "description": "User role in the room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "roomId",
+        "roomName",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/jam_rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/JamRoom"
+      },
+      "description": "Shared real-time playback state for a Listen Together group room."
+    },
+    "/jam_rooms/{roomId}/members/{memberUid}": {
+      "schema": {
+        "$ref": "#/entities/RoomMember"
+      },
+      "description": "Active member presence records inside a Listen Together room."
+    },
+    "/users/{userId}/joined_rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/JoinedRoomRef"
+      },
+      "description": "Private list of rooms created or joined by the authenticated user."
+    }
+  }
+}
